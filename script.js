@@ -1,4 +1,4 @@
-const API_URL = "http://127.0.0.1:3001";
+const API_URL = "https://subdivision-power-royal-movement.trycloudflare.com";
 
 // Load all gallery images
 async function loadImages() {
