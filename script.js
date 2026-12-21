@@ -1,4 +1,4 @@
-const API_URL = "https://headed-warcraft-beings-mercury.trycloudflare.com";
+const API_URL = "https://ships-diamonds-saturn-incomplete.trycloudflare.com";
 
 // Load all gallery images
 async function loadImages() {
