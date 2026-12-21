@@ -9,14 +9,31 @@
 </head>
 
 <body>
+
     <header>
         <h1>Photo Gallery</h1>
-        <p>Click on a picture to download.</p>
+        <p>Click on a picture to view it.</p>
     </header>
 
-    <main id="gallery">
-        <!-- Pictures will appear here automatically -->
+    <main>
+        <div id="gallery" class="gallery"></div>
     </main>
+
+    <div id="imageViewer" class="image-viewer">
+        <button id="closeViewer" class="close-viewer">&times;</button>
+    
+        <div class="viewer-content">
+            <img id="fullImage" src="" alt="">
+    
+            <div class="viewer-controls">
+                <a id="downloadButton" href="" download>
+                    Download Image
+                </a>
+    
+                <p id="downloadCount">Downloads: 0</p>
+            </div>
+        </div>
+    </div>
 
     <script src="script.js"></script>
 </body>
