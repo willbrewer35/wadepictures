@@ -1,4 +1,4 @@
-const API_URL = "https://subdivision-power-royal-movement.trycloudflare.com";
+const API_URL = "https://headed-warcraft-beings-mercury.trycloudflare.com";
 
 // Load all gallery images
 async function loadImages() {
