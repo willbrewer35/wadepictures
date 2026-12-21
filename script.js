@@ -1,5 +1,5 @@
 
-const API_URL = "https://ships-diamonds-saturn-incomplete.trycloudflare.com";
+const API_URL = window.API_URL;
 
 let currentDownloadCount = 0;
 

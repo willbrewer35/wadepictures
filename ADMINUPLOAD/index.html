@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Photo Gallery Admin</title>
+    <link rel="stylesheet" href="upload.css">
+</head>
+
+<body>
+
+    <div id="loginOverlay" class="login-overlay">
+        <div class="login-card">
+            <h1>Admin Access</h1>
+            <p>Enter the administrator password to continue.</p>
+
+            <form id="loginForm">
+                <input type="password" id="passwordInput" placeholder="Administrator password"
+                    autocomplete="current-password" required>
+                <button type="submit" id="loginButton">Unlock Dashboard</button>
+                <p id="loginError" class="error-message"></p>
+            </form>
+        </div>
+    </div>
+
+    <header class="topbar">
+        <div>
+            <h1>Photo Gallery</h1>
+            <p>Administration dashboard</p>
+        </div>
+        <button id="logoutButton" class="logout-button">Log out</button>
+    </header>
+
+    <main class="dashboard">
+        <section class="welcome">
+            <h2>Upload photos</h2>
+            <p>Select multiple photos or drag them into the upload area.</p>
+        </section>
+
+        <section id="dropZone" class="drop-zone">
+            <div class="upload-icon">↑</div>
+            <h3>Drag photos here</h3>
+            <p>or choose files from your device</p>
+
+            <label for="fileInput" class="choose-button">
+                Choose photos
+            </label>
+
+            <input type="file" id="fileInput" accept="image/jpeg,image/png,image/gif,image/webp" multiple hidden>
+
+            <p class="upload-limits">JPEG, PNG, GIF, WEBP · Up to 100 photos · 15 MB each</p>
+        </section>
+
+        <section class="selection-section">
+            <div class="selection-heading">
+                <h3>Selected photos</h3>
+                <span id="fileCount">0 photos</span>
+            </div>
+
+            <div id="fileList" class="file-list">
+                <p class="empty-message">No photos selected yet.</p>
+            </div>
+
+            <div class="upload-actions">
+                <button id="clearButton" class="secondary-button" disabled>
+                    Clear selection
+                </button>
+                <button id="uploadButton" class="primary-button" disabled>
+                    Upload photos
+                </button>
+            </div>
+        </section>
+
+        <section id="progressSection" class="progress-section" hidden>
+            <div class="progress-heading">
+                <h3>Uploading photos</h3>
+                <span id="progressText">0%</span>
+            </div>
+
+            <div class="progress-track">
+                <div id="progressBar" class="progress-bar"></div>
+            </div>
+
+            <p id="progressStatus">Preparing upload...</p>
+        </section>
+
+        <section id="resultsSection" class="results-section" hidden>
+            <h3>Upload results</h3>
+            <div id="resultsList"></div>
+        </section>
+    </main>
+
+    <script src="../api-config.js"></script>
+    <script src="upload.js"></script>
+</body>
+
+</html>
