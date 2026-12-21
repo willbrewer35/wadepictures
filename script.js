@@ -1,4 +1,7 @@
+
 const API_URL = "https://ships-diamonds-saturn-incomplete.trycloudflare.com";
+
+let currentDownloadCount = 0;
 
 // Load all gallery images
 async function loadImages() {
@@ -20,8 +23,8 @@ async function loadImages() {
 
             img.src = `${API_URL}${image.url}`;
             img.alt = image.name;
+            img.loading = "lazy";
 
-            // Open fullscreen viewer
             img.addEventListener("click", () => {
                 const viewer = document.getElementById("imageViewer");
                 const fullImage = document.getElementById("fullImage");
@@ -31,11 +34,18 @@ async function loadImages() {
                 fullImage.src = img.src;
                 fullImage.alt = image.name;
 
-                // Remember which image is being viewed
-                downloadButton.dataset.filename = image.name;
+                // Set the direct download URL
+                const downloadURL =
+                    `${API_URL}/api/images/${encodeURIComponent(image.name)}/download`;
 
-                // Display current download count
-                downloadCount.textContent = `Downloads: ${image.downloads}`;
+                downloadButton.href = downloadURL;
+                downloadButton.dataset.filename = image.name;
+                downloadButton.setAttribute("download", image.name);
+
+                // Remember current download count
+                currentDownloadCount = image.downloads;
+                downloadCount.textContent =
+                    `Downloads: ${currentDownloadCount}`;
 
                 viewer.classList.add("active");
             });
@@ -56,7 +66,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const downloadButton = document.getElementById("downloadButton");
     const downloadCount = document.getElementById("downloadCount");
 
-    // Close viewer using X
+    // Close viewer
     closeButton.addEventListener("click", () => {
         viewer.classList.remove("active");
     });
@@ -68,60 +78,15 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    // Download image and update counter
-    downloadButton.addEventListener("click", async event => {
-        event.preventDefault();
+    // Native browser download
+    downloadButton.addEventListener("click", () => {
+        if (!downloadButton.dataset.filename) return;
 
-        const filename = downloadButton.dataset.filename;
+        // Update displayed count immediately
+        currentDownloadCount++;
 
-        if (!filename) return;
-
-        try {
-            // Request the dedicated download endpoint
-            const response = await fetch(
-                `${API_URL}/api/images/${encodeURIComponent(filename)}/download`
-            );
-
-            if (!response.ok) {
-                throw new Error("Image download failed");
-            }
-
-            // Convert response into a downloadable file
-            const blob = await response.blob();
-            const objectURL = URL.createObjectURL(blob);
-
-            const link = document.createElement("a");
-            link.href = objectURL;
-            link.download = filename;
-
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-
-            setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
-
-            // Retrieve updated download count
-            const imagesResponse = await fetch(`${API_URL}/api/images`);
-
-            if (!imagesResponse.ok) {
-                throw new Error("Unable to refresh download count");
-            }
-
-            const images = await imagesResponse.json();
-
-            const updatedImage = images.find(
-                image => image.name === filename
-            );
-
-            if (updatedImage) {
-                downloadCount.textContent =
-                    `Downloads: ${updatedImage.downloads}`;
-            }
-
-        } catch (error) {
-            console.error("Download error:", error);
-            alert("Unable to download image.");
-        }
+        downloadCount.textContent =
+            `Downloads: ${currentDownloadCount}`;
     });
 
     // Load gallery
