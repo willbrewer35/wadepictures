@@ -28,8 +28,10 @@ const progressStatus = document.getElementById("progressStatus");
 const resultsSection = document.getElementById("resultsSection");
 const resultsList = document.getElementById("resultsList");
 
-const MAX_FILES = 100;
+const MAX_FILES = 500;
 const MAX_FILE_SIZE = 15 * 1024 * 1024;
+const BATCH_SIZE = 5;
+
 const ALLOWED_TYPES = [
     "image/jpeg",
     "image/png",
@@ -70,8 +72,10 @@ loginForm.addEventListener("submit", async (event) => {
         adminToken = data.token;
         passwordInput.value = "";
         loginOverlay.hidden = true;
+
     } catch (error) {
         loginError.textContent = error.message;
+
     } finally {
         loginButton.disabled = false;
         loginButton.textContent = "Unlock Dashboard";
@@ -88,6 +92,7 @@ logoutButton.addEventListener("click", async () => {
                     Authorization: `Bearer ${adminToken}`
                 }
             });
+
         } catch (error) {
             console.error("Logout request failed:", error);
         }
@@ -144,9 +149,11 @@ function addFiles(files) {
             continue;
         }
 
-        if (selectedFiles.some(existing => existing.name === file.name &&
+        if (selectedFiles.some(existing =>
+            existing.name === file.name &&
             existing.size === file.size &&
-            existing.lastModified === file.lastModified)) {
+            existing.lastModified === file.lastModified
+        )) {
             continue;
         }
 
@@ -165,10 +172,12 @@ function addFiles(files) {
 function renderFiles() {
     fileList.innerHTML = "";
 
-    fileCount.textContent = `${selectedFiles.length} photo${selectedFiles.length === 1 ? "" : "s"}`;
+    fileCount.textContent =
+        `${selectedFiles.length} photo${selectedFiles.length === 1 ? "" : "s"}`;
 
     if (selectedFiles.length === 0) {
-        fileList.innerHTML = '<p class="empty-message">No photos selected yet.</p>';
+        fileList.innerHTML =
+            '<p class="empty-message">No photos selected yet.</p>';
     }
 
     selectedFiles.forEach((file, index) => {
@@ -177,10 +186,12 @@ function renderFiles() {
 
         const image = document.createElement("img");
         const previewURL = URL.createObjectURL(file);
+
         image.src = previewURL;
         image.alt = "";
 
         image.onload = () => URL.revokeObjectURL(previewURL);
+        image.onerror = () => URL.revokeObjectURL(previewURL);
 
         const info = document.createElement("div");
         info.className = "file-info";
@@ -189,7 +200,8 @@ function renderFiles() {
         name.textContent = file.name;
 
         const size = document.createElement("span");
-        size.textContent = `${(file.size / 1024 / 1024).toFixed(2)} MB`;
+        size.textContent =
+            `${(file.size / 1024 / 1024).toFixed(2)} MB`;
 
         info.appendChild(name);
         info.appendChild(size);
@@ -223,8 +235,108 @@ clearButton.addEventListener("click", () => {
     renderFiles();
 });
 
-// Upload photos
-uploadButton.addEventListener("click", () => {
+// Send one batch to the server
+function uploadBatch(files) {
+    return new Promise((resolve, reject) => {
+        const formData = new FormData();
+
+        files.forEach(file => {
+            formData.append("images", file);
+        });
+
+        const xhr = new XMLHttpRequest();
+
+        xhr.open("POST", `${API_URL}/api/admin/upload`);
+
+        xhr.timeout = 180000;
+
+        xhr.setRequestHeader(
+            "Authorization",
+            `Bearer ${adminToken}`
+        );
+
+        xhr.onload = () => {
+            let data = {};
+
+            try {
+                data = JSON.parse(xhr.responseText);
+            } catch {
+                data = {};
+            }
+
+            if (xhr.status === 401 || xhr.status === 403) {
+                reject({
+                    auth: true,
+                    message: "Your session expired. Please log in again."
+                });
+                return;
+            }
+
+            if (xhr.status < 200 || xhr.status >= 300) {
+                reject({
+                    message: data.error || `Server returned HTTP ${xhr.status}.`
+                });
+                return;
+            }
+
+            if (!Array.isArray(data.results)) {
+                reject({
+                    message: "The server returned an unexpected response."
+                });
+                return;
+            }
+
+            resolve(data.results);
+        };
+
+        xhr.onerror = () => {
+            reject({
+                message: "Network connection interrupted."
+            });
+        };
+
+        xhr.ontimeout = () => {
+            reject({
+                message: "Upload timed out."
+            });
+        };
+
+        xhr.onabort = () => {
+            reject({
+                message: "Upload was interrupted."
+            });
+        };
+
+        xhr.send(formData);
+    });
+}
+
+// Display one result
+function addResult(filename, success, message) {
+    const row = document.createElement("div");
+    row.className = "result-item";
+
+    const name = document.createElement("span");
+    name.textContent = filename;
+
+    const status = document.createElement("span");
+
+    if (success) {
+        status.textContent = "Uploaded";
+        status.className = "result-success";
+    } else {
+        status.textContent = message || "Failed";
+        status.className = "result-error";
+    }
+
+    row.appendChild(name);
+    row.appendChild(status);
+
+    resultsList.appendChild(row);
+}
+
+// Upload all batches
+uploadButton.addEventListener("click", async () => {
     if (!adminToken || selectedFiles.length === 0 || uploading) return;
 
     uploading = true;
@@ -234,122 +346,157 @@ uploadButton.addEventListener("click", () => {
     uploadButton.disabled = true;
     clearButton.disabled = true;
 
-    document.querySelectorAll(".remove-file").forEach(button => {
-        button.disabled = true;
-    });
-
     progressSection.hidden = false;
-    resultsSection.hidden = true;
+    resultsSection.hidden = false;
+
+    resultsList.innerHTML = "";
 
     progressBar.style.width = "0%";
     progressText.textContent = "0%";
-    progressStatus.textContent = "Uploading photos...";
 
-    const formData = new FormData();
+    let successful = 0;
+    let failed = 0;
+    let uncertain = 0;
+    let processed = 0;
 
-    filesToUpload.forEach(file => {
-        formData.append("images", file);
-    });
+    // Keep track of files confirmed as successfully uploaded.
+    const confirmedFiles = new Set();
 
-    const xhr = new XMLHttpRequest();
+    // Process batches sequentially.
+    const totalBatches = Math.ceil(filesToUpload.length / BATCH_SIZE);
 
-    xhr.open("POST", `${API_URL}/api/admin/upload`);
+    for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+        const start = batchIndex * BATCH_SIZE;
 
-    xhr.setRequestHeader(
-        "Authorization",
-        `Bearer ${adminToken}`
-    );
+        const batch = filesToUpload.slice(
+            start,
+            start + BATCH_SIZE
+        );
 
-    xhr.upload.addEventListener("progress", (event) => {
-        if (!event.lengthComputable) return;
+        progressStatus.textContent =
+            `Uploading batch ${batchIndex + 1} of ${totalBatches}...`;
+
+        try {
+            const results = await uploadBatch(batch);
+
+            const returnedNames = new Set();
+
+            results.forEach(result => {
+                const filename = result.filename || "Unknown file";
+
+                returnedNames.add(filename);
+
+                if (result.success) {
+                    successful++;
+
+                    const matchingFile = batch.find(
+                        file => file.name === filename
+                    );
+
+                    if (matchingFile) {
+                        confirmedFiles.add(matchingFile);
+                    }
+
+                    addResult(filename, true);
+
+                } else {
+                    failed++;
+
+                    addResult(
+                        filename,
+                        false,
+                        result.error || "Upload failed."
+                    );
+                }
+            });
+
+            // Detect files the server did not report.
+            batch.forEach(file => {
+                if (!returnedNames.has(file.name)) {
+                    uncertain++;
+
+                    addResult(
+                        file.name,
+                        false,
+                        "No confirmation received. Check the gallery before retrying."
+                    );
+                }
+            });
+
+        } catch (error) {
+            if (error.auth) {
+                adminToken = null;
+                loginOverlay.hidden = false;
+
+                loginError.textContent = error.message;
+
+                // Remaining files have not been attempted.
+                const remaining = filesToUpload.slice(
+                    processed + batch.length
+                );
+
+                remaining.forEach(file => {
+                    addResult(
+                        file.name,
+                        false,
+                        "Not attempted because the session expired."
+                    );
+                });
+
+                failed += remaining.length;
+
+                break;
+            }
+
+            console.error("Batch upload failed:", error);
+
+            // We cannot know whether the server saved some files
+            // before the connection was interrupted.
+            batch.forEach(file => {
+                uncertain++;
+
+                addResult(
+                    file.name,
+                    false,
+                    `${error.message} Check the gallery before retrying.`
+                );
+            });
+        }
+
+        processed += batch.length;
 
         const percentage = Math.round(
-            (event.loaded / event.total) * 100
+            (processed / filesToUpload.length) * 100
         );
 
         progressBar.style.width = `${percentage}%`;
         progressText.textContent = `${percentage}%`;
+
         progressStatus.textContent =
-            `Transferring ${filesToUpload.length} photos...`;
-    });
+            `${processed} of ${filesToUpload.length} photos processed. ` +
+            `${successful} confirmed uploaded.`;
+    }
 
-    xhr.onload = () => {
-        uploading = false;
+    // Remove only files confirmed as uploaded.
+    selectedFiles = selectedFiles.filter(
+        file => !confirmedFiles.has(file)
+    );
 
-        let data = {};
+    uploading = false;
 
-        try {
-            data = JSON.parse(xhr.responseText);
-        } catch {
-            data = {};
-        }
+    renderFiles();
 
-        if (xhr.status === 401 || xhr.status === 403) {
-            adminToken = null;
-            loginOverlay.hidden = false;
-            loginError.textContent = "Your session expired. Please log in again.";
-            progressStatus.textContent = "Authentication required.";
-            renderFiles();
-            return;
-        }
+    progressBar.style.width = "100%";
+    progressText.textContent = "100%";
 
-        if (xhr.status < 200 || xhr.status >= 300) {
-            progressStatus.textContent =
-                data.error || "Upload failed. Please try again.";
+    progressStatus.textContent =
+        `Finished: ${successful} uploaded, ` +
+        `${failed} failed, ${uncertain} unconfirmed.`;
 
-            uploadButton.disabled = selectedFiles.length === 0;
-            clearButton.disabled = selectedFiles.length === 0;
-            renderFiles();
-            return;
-        }
-
-        const results = Array.isArray(data.results) ? data.results : [];
-
-        resultsSection.hidden = false;
-        resultsList.innerHTML = "";
-
-        let successful = 0;
-
-        results.forEach(result => {
-            const row = document.createElement("div");
-            row.className = "result-item";
-
-            const filename = document.createElement("span");
-            filename.textContent = result.filename || "Unknown file";
-
-            const status = document.createElement("span");
-
-            if (result.success) {
-                successful++;
-                status.textContent = "Uploaded";
-                status.className = "result-success";
-            } else {
-                status.textContent = result.error || "Failed";
-                status.className = "result-error";
-            }
-
-            row.appendChild(filename);
-            row.appendChild(status);
-            resultsList.appendChild(row);
-        });
-
-        progressBar.style.width = "100%";
-        progressText.textContent = "100%";
-        progressStatus.textContent =
-            `${successful} of ${filesToUpload.length} photos uploaded successfully.`;
-
-        selectedFiles = [];
-        renderFiles();
-    };
-
-    xhr.onerror = () => {
-        uploading = false;
-        progressStatus.textContent =
-            "Network error. Check your connection and try again.";
-        renderFiles();
-    };
-
-    xhr.send(formData);
+    if (selectedFiles.length > 0) {
+        progressStatus.textContent +=
+            ` ${selectedFiles.length} files remain selected for review.`;
+    }
 });
 
 // Initial state
